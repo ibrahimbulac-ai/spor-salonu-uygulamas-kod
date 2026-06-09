@@ -1,1 +1,0 @@
-# spor-salonu-uygulamas-kod

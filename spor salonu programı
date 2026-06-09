@@ -1,0 +1,365 @@
+import json
+import os
+from abc import ABC, abstractmethod
+from datetime import datetime, timedelta
+
+# =====================================================================
+# 1. ABSTRACT CLASS (Soyut Sınıf) - Abstraction
+# =====================================================================
+class Kisi(ABC):
+    """Sistemdeki tüm bireyler için temel oluşturan soyut sınıf."""
+    def __init__(self, kimlik_id, ad, soyad, telefon):
+        self.kimlik_id = kimlik_id
+        self.ad = ad
+        self.soyad = soyad
+        self.telefon = telefon
+
+    @abstractmethod
+    def bilgi_getir(self):
+        """Polymorphism (Çok biçimlilik) için soyut metot."""
+        pass
+
+
+# =====================================================================
+# 2. ENCAPSULATION & INHERITANCE (Kapsülleme ve Kalıtım)
+# =====================================================================
+class Uye(Kisi):
+    """Kisi sınıfından türetilmiş Üye sınıfı."""
+    def __init__(self, kimlik_id, ad, soyad, telefon, paket_adi="Tanımlanmadı", bitis_tarihi=None):
+        super().__init__(kimlik_id, ad, soyad, telefon)
+        self.paket_adi = paket_adi
+        # Encapsulation: Üyelik durumunu ve bitiş tarihini doğrudan değiştirmeyi engellemek için private/protected mantığı
+        self._bitis_tarihi = bitis_tarihi if bitis_tarihi else "Yok"
+        self._aktif_mi = False
+        self.durum_guncelle()
+
+    def durum_guncelle(self):
+        """Üyelik bitiş tarihine bakarak aktiflik durumunu kontrol eder."""
+        if self._bitis_tarihi == "Yok":
+            self._aktif_mi = False
+        else:
+            try:
+                bitis = datetime.strptime(self._bitis_tarihi, "%Y-%m-%d")
+                if bitis >= datetime.now():
+                    self._aktif_mi = True
+                else:
+                    self._aktif_mi = False
+            except ValueError:
+                self._aktif_mi = False
+
+    # Getter ve Setter Metotları (Encapsulation koruması için)
+    def get_aktif_mi(self):
+        self.durum_guncelle()
+        return self._aktif_mi
+
+    def get_bitis_tarihi(self):
+        return self._bitis_tarihi
+
+    def set_paket_ve_tarih(self, paket_adi, gun_sayisi):
+        """Üyeye paket tanımlayıp süresini tarih fonksiyonları ile hesaplar."""
+        self.paket_adi = paket_adi
+        yeni_bitis = datetime.now() + timedelta(days=gun_sayisi)
+        self._bitis_tarihi = yeni_bitis.strftime("%Y-%m-%d")
+        self._aktif_mi = True
+
+    # Polymorphism uygulaması
+    def bilgi_getir(self):
+        durum = "Aktif" if self.get_aktif_mi() else "Pasif/Süresi Dolmuş"
+        return f"ID: {self.kimlik_id} | Üye: {self.ad} {self.soyad} | Tel: {self.telefon} | Paket: {self.paket_adi} | Bitiş: {self._bitis_tarihi} | Durum: {durum}"
+
+
+class Eğitmen(Kisi):
+    """Kisi sınıfından türetilmiş Eğitmen sınıfı."""
+    def __init__(self, kimlik_id, ad, soyad, telefon, uzmanlik_alani):
+        super().__init__(kimlik_id, ad, soyad, telefon)
+        self.uzmanlik_alani = uzmanlik_alani
+
+    # Polymorphism uygulaması
+    def bilgi_getir(self):
+        return f"ID: {self.kimlik_id} | Eğitmen: {self.ad} {self.soyad} | Tel: {self.telefon} | Uzmanlık: {self.uzmanlik_alani}"
+
+
+# =====================================================================
+# 3. YARDIMCI SINIFLAR (Paket ve Ödeme)
+# =====================================================================
+class Paket:
+    """Spor salonu üyelik paketlerini temsil eden sınıf."""
+    def __init__(self, paket_adi, fiyat, sure_gun):
+        self.paket_adi = paket_adi
+        self.fiyat = fiyat
+        self.sure_gun = sure_gun
+
+    def bilgi_getir(self):
+        return f"Paket: {self.paket_adi} | Fiyat: {self.fiyat} TL | Süre: {self.sure_gun} Gün"
+
+
+class Ödeme:
+    """Yapılan ödemelerin takibini yapan sınıf."""
+    def __init__(self, uye_id, miktar, tarih=None):
+        self.uye_id = uye_id
+        self.miktar = miktar
+        self.tarih = tarih if tarih else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    def bilgi_getir(self):
+        return f"Üye ID: {self.uye_id} | Ödeme Tutarı: {self.miktar} TL | Tarih: {self.tarih}"
+
+
+# =====================================================================
+# 4. ANA SİSTEM SINIFI (Veri Yönetimi ve Menü Akışı)
+# =====================================================================
+class SporSalonuSistemi:
+    """Tüm sınıfları liste/sözlük yapılarında tutan ve yöneten ana sınıf."""
+    def __init__(self):
+        self.uyeler = {}       # Key: uye_id, Value: Uye nesnesi
+        self.egitmenler = {}   # Key: egitmen_id, Value: Eğitmen nesnesi
+        self.paketler = {}     # Key: paket_adi, Value: Paket nesnesi
+        self.odemeler = []     # List: Ödeme nesneleri
+        self.dosya_adi = "spor_salonu_data.json"
+        
+        # Varsayılan birkaç paket oluşturuluyor
+        self.paketler["Aylık Standart"] = Paket("Aylık Standart", 1200, 30)
+        self.paketler["3 Aylık Gold"] = Paket("3 Aylık Gold", 3200, 90)
+        self.paketler["Yıllık Premium"] = Paket("Yıllık Premium", 10000, 365)
+
+    # -----------------------------------------------------------------
+    # İŞLEVSEL METOTLAR
+    # -----------------------------------------------------------------
+    def uye_ekle(self, kimlik_id, ad, soyad, telefon):
+        if kimlik_id in self.uyeler:
+            print("❌ Hata: Bu ID ile zaten kayıtlı bir üye var!")
+            return
+        self.uyeler[kimlik_id] = Uye(kimlik_id, ad, soyad, telefon)
+        print(f"✔️ Üye başarıyla eklendi: {ad} {soyad}")
+
+    def egitmen_ekle(self, kimlik_id, ad, soyad, telefon, uzmanlik):
+        if kimlik_id in self.egitmenler:
+            print("❌ Hata: Bu ID ile zaten kayıtlı bir eğitmen var!")
+            return
+        self.egitmenler[kimlik_id] = Eğitmen(kimlik_id, ad, soyad, telefon, uzmanlik)
+        print(f"✔️ Eğitmen başarıyla eklendi: {ad} {soyad}")
+
+    def paket_olustur(self, paket_adi, fiyat, sure_gun):
+        self.paketler[paket_adi] = Paket(paket_adi, fiyat, sure_gun)
+        print(f"✔️ Yeni paket oluşturuldu: {paket_adi}")
+
+    def uyeye_paket_tanimla(self, uye_id, paket_adi):
+        if uye_id not in self.uyeler:
+            print("❌ Hata: Üye bulunamadı!")
+            return
+        if paket_adi not in self.paketler:
+            print("❌ Hata: Paket bulunamadı!")
+            return
+        
+        paket = self.paketler[paket_adi]
+        self.uyeler[uye_id].set_paket_ve_tarih(paket.paket_adi, paket.sure_gun)
+        print(f"✔️ {uye_id} ID'li üyeye '{paket_adi}' paketi tanımlandı. Bitiş: {self.uyeler[uye_id].get_bitis_tarihi()}")
+
+    def uyeleri_listele(self):
+        if not self.uyeler:
+            print("ℹ️ Sistemde kayıtlı üye bulunmamaktadır.")
+            return
+        print("\n--- TÜM ÜYELER ---")
+        for uye in self.uyeler.values():
+            print(uye.bilgi_getir())
+
+    def uyelik_suresi_kontrol(self, uye_id):
+        if uye_id not in self.uyeler:
+            print("❌ Hata: Üye bulunamadı!")
+            return
+        uye = self.uyeler[uye_id]
+        uye.durum_guncelle()
+        print(f"\n🔍 Üye: {uye.ad} {uye.soyad}")
+        print(f"Paket: {uye.paket_adi} | Son Gün: {uye.get_bitis_tarihi()}")
+        print(f"Durum: {'AKTİF' if uye.get_aktif_mi() else 'PASİF / SÜRESİ DOLMUŞ'}")
+
+    def odeme_al(self, uye_id, miktar):
+        if uye_id not in self.uyeler:
+            print("❌ Hata: Üye bulunamadı! Ödeme alınamadı.")
+            return
+        yeni_odeme = Ödeme(uye_id, miktar)
+        self.odemeler.append(yeni_odeme)
+        print(f"✔️ Ödeme Kaydedildi! Üye ID: {uye_id} -> {miktar} TL alındı.")
+
+    def aktif_uyeleri_listele(self):
+        aktifler = [u for u in self.uyeler.values() if u.get_aktif_mi()]
+        if not aktifler:
+            print("ℹ️ Şu anda aktif üyeliği bulunan kimse yok.")
+            return
+        print("\n--- AKTİF ÜYELER ---")
+        for uye in aktifler:
+            print(uye.bilgi_getir())
+
+    def paketleri_listele(self):
+        print("\n--- MEVCUT PAKETLER ---")
+        for paket in self.paketler.values():
+            print(paket.bilgi_getir())
+
+    # -----------------------------------------------------------------
+    # JSON DOSYA İŞLEMLERİ (Veri Kaydetme ve Yükleme)
+    # -----------------------------------------------------------------
+    def verileri_kaydet(self):
+        try:
+            data = {
+                "uyeler": {},
+                "egitmenler": {},
+                "paketler": {},
+                "odemeler": []
+            }
+            # Nesneleri JSON formatına uygun sözlüklere dönüştürüyoruz
+            for k, u in self.uyeler.items():
+                data["uyeler"][k] = {
+                    "kimlik_id": u.kimlik_id, "ad": u.ad, "soyad": u.soyad,
+                    "telefon": u.telefon, "paket_adi": u.paket_adi, "bitis_tarihi": u.get_bitis_tarihi()
+                }
+            for k, e in self.egitmenler.items():
+                data["egitmenler"][k] = {
+                    "kimlik_id": e.kimlik_id, "ad": e.ad, "soyad": e.soyad,
+                    "telefon": e.telefon, "uzmanlik_alani": e.uzmanlik_alani
+                }
+            for k, p in self.paketler.items():
+                data["paketler"][k] = {"paket_adi": p.paket_adi, "fiyat": p.fiyat, "sure_gun": p.sure_gun}
+            for o in self.odemeler:
+                data["odemeler"].append({"uye_id": o.uye_id, "miktar": o.miktar, "tarih": o.tarih})
+
+            with open(self.dosya_adi, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=4)
+            print("💾 Veriler başarıyla JSON dosyasına kaydedildi!")
+        except Exception as e:
+            print(f"❌ Dosya kaydı sırasında bir hata oluştu: {e}")
+
+    def verileri_yukle(self):
+        if not os.path.exists(self.dosya_adi):
+            print("ℹ️ Kayıtlı veri dosyası bulunamadı. Temiz sistem başlatıldı.")
+            return
+        try:
+            with open(self.dosya_adi, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            
+            # Üyeleri yükle
+            self.uyeler.clear()
+            for k, v in data.get("uyeler", {}).items():
+                self.uyeler[k] = Uye(v["kimlik_id"], v["ad"], v["soyad"], v["telefon"], v["paket_adi"], v["bitis_tarihi"])
+            
+            # Eğitmenleri yükle
+            self.egitmenler.clear()
+            for k, v in data.get("egitmenler", {}).items():
+                self.egitmenler[k] = Eğitmen(v["kimlik_id"], v["ad"], v["soyad"], v["telefon"], v["uzmanlik_alani"])
+            
+            # Paketleri yükle
+            self.paketler.clear()
+            for k, v in data.get("paketler", {}).items():
+                self.paketler[k] = Paket(v["paket_adi"], v["fiyat"], v["sure_gun"])
+                
+            # Ödemeleri yükle
+            self.odemeler.clear()
+            for v in data.get("odemeler", []):
+                self.odemeler.append(Ödeme(v["uye_id"], v["miktar"], v["tarih"]))
+                
+            print("📂 Veriler başarıyla dosyadan yüklendi!")
+        except Exception as e:
+            print(f"❌ Veri yükleme hatası: {e}")
+
+
+# =====================================================================
+# 5. MENÜ TABANLI TERMİNAL UYGULAMASI (Arayüzsüz Akış)
+# =====================================================================
+def ana_menu():
+    sistem = SporSalonuSistemi()
+    # Program başlarken eski verileri otomatik yüklemeyi dener
+    sistem.verileri_yukle()
+
+    while True:
+        print("\n" + "="*40)
+        print("      SPOR SALONU ÜYELİK SİSTEMİ      ")
+        print("="*40)
+        print("1- Üye Ekle")
+        print("2- Eğitmen Ekle")
+        print("3- Paket Oluştur / Paketleri Listele")
+        print("4- Üyeye Paket Tanımla")
+        print("5- Üyeleri Listele")
+        print("6- Üyelik Süresi Kontrol Et")
+        print("7- Ödeme Al")
+        print("8- Aktif Üyeleri Listele")
+        print("9- Verileri Kaydet")
+        print("10- Verileri Yükle")
+        print("0- Çıkış")
+        print("="*40)
+
+        # Try-Except ile menü girdi hatası yönetimi
+        try:
+            secim = input("Lütfen yapmak istediğiniz işlemi seçin (0-10): ").strip()
+            
+            if secim == "1":
+                id_no = input("Üye ID: ").strip()
+                ad = input("Adı: ").strip()
+                soyad = input("Soyadı: ").strip()
+                tel = input("Telefon No: ").strip()
+                if id_no and ad and soyad:
+                    sistem.uye_ekle(id_no, ad, soyad, tel)
+                else:
+                    print("⚠️ Eksik bilgi girdiniz!")
+
+            elif secim == "2":
+                id_no = input("Eğitmen ID: ").strip()
+                ad = input("Adı: ").strip()
+                soyad = input("Soyadı: ").strip()
+                tel = input("Telefon No: ").strip()
+                uzmanlik = input("Uzmanlık Alanı (Örn: Fitness, Pilates): ").strip()
+                if id_no and ad and soyad:
+                    sistem.egitmen_ekle(id_no, ad, soyad, tel, uzmanlik)
+                else:
+                    print("⚠️ Eksik bilgi girdiniz!")
+
+            elif secim == "3":
+                sistem.paketleri_listele()
+                cevap = input("\nYeni bir paket eklemek istiyor musunuz? (e/h): ").strip().lower()
+                if cevap == 'e':
+                    p_ad = input("Paket Adı: ").strip()
+                    fiyat = float(input("Fiyatı (TL): "))
+                    sure = int(input("Geçerlilik Süresi (Gün): "))
+                    sistem.paket_olustur(p_ad, fiyat, sure)
+
+            elif secim == "4":
+                u_id = input("Paket tanımlanacak Üye ID: ").strip()
+                sistem.paketleri_listele()
+                p_ad = input("\nTanımlamak istediğiniz paketin adını birebir yazın: ").strip()
+                sistem.uyeye_paket_tanimla(u_id, p_ad)
+
+            elif secim == "5":
+                sistem.uyeleri_listele()
+
+            elif secim == "6":
+                u_id = input("Süresi kontrol edilecek Üye ID: ").strip()
+                sistem.uyelik_suresi_kontrol(u_id)
+
+            elif secim == "7":
+                u_id = input("Ödeme yapan Üye ID: ").strip()
+                miktar = float(input("Alınan Ödeme Tutarı (TL): "))
+                sistem.odeme_al(u_id, miktar)
+
+            elif secim == "8":
+                sistem.aktif_uyeleri_listele()
+
+            elif secim == "9":
+                sistem.verileri_kaydet()
+
+            elif secim == "10":
+                sistem.verileri_yukle()
+
+            elif secim == "0":
+                emin_mi = input("Çıkmadan önce veriler kaydedilsin mi? (e/h): ").strip().lower()
+                if emin_mi == 'e':
+                    sistem.verileri_kaydet()
+                print("👋 Programdan çıkılıyor. İyi günler!")
+                break
+            else:
+                print("❌ Geçersiz seçim! Lütfen 0-10 arasında bir rakam girin.")
+
+        except ValueError:
+            print("❌ Hata: Sayısal bir değer girmeniz gereken yere geçersiz karakter girdiniz!")
+        except Exception as e:
+            print(f"❌ Beklenmedik bir hata oluştu: {e}")
+
+# Uygulamayı başlat
+if __name__ == "__main__":
+    ana_menu()
